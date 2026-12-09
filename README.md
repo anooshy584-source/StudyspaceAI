@@ -2,7 +2,7 @@
 
 StudySpace AI is an AI-powered learning assistant inspired by NotebookLM.
 
-It helps students turn study materials into summaries, quizzes, flashcards, audio lessons and narrated educational videos.
+It helps students turn learning resources into summaries, quizzes, flashcards, audio lessons and narrated educational videos.
 
 ## ✨ Features
 
@@ -25,7 +25,7 @@ It helps students turn study materials into summaries, quizzes, flashcards, audi
 - Audio Overview
 - Narrated Video Overview
 
-### Multiple Languages
+### Supported Output Languages
 - English
 - Urdu
 - Arabic
