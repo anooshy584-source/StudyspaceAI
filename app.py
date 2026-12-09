@@ -2,13 +2,12 @@ import os
 import re
 import io
 import math
-import textwrap
 import tempfile
 import subprocess
+import textwrap
 
 import streamlit as st
 import requests
-
 from bs4 import BeautifulSoup
 from google import genai
 from gtts import gTTS
@@ -18,13 +17,10 @@ from docx import Document
 from pptx import Presentation
 from mutagen.mp3 import MP3
 import imageio_ffmpeg
-
 from youtube_transcript_api import YouTubeTranscriptApi
 
 
-# ==================================================
-# PAGE CONFIGURATION
-# ==================================================
+# ================= PAGE CONFIG =================
 
 st.set_page_config(
     page_title="StudySpace AI",
@@ -33,15 +29,10 @@ st.set_page_config(
 )
 
 st.title("📚 StudySpace AI")
-st.write(
-    "Your personal AI study companion. "
-    "Turn links, documents and notes into learning resources."
-)
+st.write("Your personal AI-powered study companion.")
 
 
-# ==================================================
-# SESSION STATE
-# ==================================================
+# ================= SESSION STATE =================
 
 defaults = {
     "source_text": "",
@@ -59,16 +50,13 @@ for key, value in defaults.items():
         st.session_state[key] = value
 
 
-# ==================================================
-# SIDEBAR SETTINGS
-# ==================================================
+# ================= SETTINGS =================
 
 st.sidebar.header("⚙️ Settings")
 
 api_key = st.sidebar.text_input(
     "Gemini API Key",
-    type="password",
-    help="You can also save GEMINI_API_KEY in Streamlit Secrets."
+    type="password"
 )
 
 if not api_key:
@@ -96,30 +84,20 @@ language = st.sidebar.selectbox(
     list(languages.keys())
 )
 
-st.sidebar.caption(
-    "Your selected language is used for summaries, quizzes, "
-    "flashcards and narration scripts."
-)
 
-
-# ==================================================
-# GEMINI AI FUNCTION
-# ==================================================
+# ================= GEMINI AI =================
 
 def ask_gemini(prompt):
 
     if not api_key:
-        st.error(
-            "Gemini API key is missing. "
-            "Enter it in the sidebar or add it to Streamlit Secrets."
-        )
+        st.error("Please enter your Gemini API key in Settings.")
         return None
 
     try:
         client = genai.Client(api_key=api_key)
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=prompt
         )
 
@@ -134,9 +112,7 @@ def ask_gemini(prompt):
         return None
 
 
-# ==================================================
-# YOUTUBE TRANSCRIPT
-# ==================================================
+# ================= YOUTUBE TRANSCRIPT =================
 
 def get_youtube_text(url):
 
@@ -147,7 +123,7 @@ def get_youtube_text(url):
         )
 
         if not match:
-            st.error("Please enter a valid YouTube video link.")
+            st.error("Please enter a valid YouTube URL.")
             return None
 
         video_id = match.group(1)
@@ -159,11 +135,9 @@ def get_youtube_text(url):
             languages=["en", "ur"]
         )
 
-        text = " ".join(
+        return " ".join(
             item.text for item in transcript
         )
-
-        return text
 
     except Exception as error:
         st.error(
@@ -174,9 +148,7 @@ def get_youtube_text(url):
         return None
 
 
-# ==================================================
-# WEBSITE TEXT EXTRACTION
-# ==================================================
+# ================= WEBSITE READER =================
 
 def get_website_text(url):
 
@@ -185,71 +157,52 @@ def get_website_text(url):
             st.error("Please enter a valid website URL.")
             return None
 
-        headers = {
-            "User-Agent": "Mozilla/5.0"
-        }
-
         response = requests.get(
             url,
-            headers=headers,
+            headers={"User-Agent": "Mozilla/5.0"},
             timeout=20
         )
 
         response.raise_for_status()
 
-        soup = BeautifulSoup(
-            response.text,
-            "html.parser"
-        )
+        soup = BeautifulSoup(response.text, "html.parser")
 
         for tag in soup(
             ["script", "style", "nav", "footer", "header", "noscript"]
         ):
             tag.decompose()
 
-        text = soup.get_text(
-            separator=" ",
-            strip=True
-        )
-
-        return text
+        return soup.get_text(separator=" ", strip=True)
 
     except Exception as error:
         st.error(f"Website reading error: {error}")
         return None
 
 
-# ==================================================
-# DOCUMENT READER
-# ==================================================
+# ================= DOCUMENT READER =================
 
 def read_document(uploaded_file):
 
     filename = uploaded_file.name.lower()
 
     try:
-
         if filename.endswith(".pdf"):
 
             pdf = PdfReader(uploaded_file)
 
-            pages = []
-
-            for page in pdf.pages:
-                pages.append(page.extract_text() or "")
-
-            return "\n".join(pages)
+            return "\n".join(
+                page.extract_text() or ""
+                for page in pdf.pages
+            )
 
         elif filename.endswith(".docx"):
 
             document = Document(uploaded_file)
 
-            paragraphs = [
+            return "\n".join(
                 paragraph.text
                 for paragraph in document.paragraphs
-            ]
-
-            return "\n".join(paragraphs)
+            )
 
         elif filename.endswith(".txt"):
 
@@ -261,38 +214,27 @@ def read_document(uploaded_file):
         elif filename.endswith(".pptx"):
 
             presentation = Presentation(uploaded_file)
-
             slide_text = []
 
-            for slide_number, slide in enumerate(
-                presentation.slides,
-                start=1
+            for number, slide in enumerate(
+                presentation.slides, start=1
             ):
-
-                slide_text.append(
-                    f"\nSlide {slide_number}"
-                )
+                slide_text.append(f"\nSlide {number}")
 
                 for shape in slide.shapes:
-
                     if hasattr(shape, "text") and shape.text.strip():
                         slide_text.append(shape.text)
 
             return "\n".join(slide_text)
 
-        else:
-            return None
+        return None
 
     except Exception as error:
-        st.error(
-            f"Could not read {uploaded_file.name}: {error}"
-        )
+        st.error(f"Document reading error: {error}")
         return None
 
 
-# ==================================================
-# AUDIO GENERATION
-# ==================================================
+# ================= AUDIO GENERATOR =================
 
 def create_audio(text, selected_language):
 
@@ -307,85 +249,59 @@ def create_audio(text, selected_language):
         "Chinese": "zh-CN"
     }
 
-    audio_buffer = io.BytesIO()
+    buffer = io.BytesIO()
 
     tts = gTTS(
         text=text,
         lang=language_codes[selected_language]
     )
 
-    tts.write_to_fp(audio_buffer)
+    tts.write_to_fp(buffer)
+    buffer.seek(0)
 
-    audio_buffer.seek(0)
-
-    return audio_buffer.getvalue()
+    return buffer.getvalue()
 
 
-# ==================================================
-# VIDEO GENERATION
-# ==================================================
+# ================= VIDEO GENERATOR =================
 
 def create_video(script, selected_language):
 
-    audio_bytes = create_audio(
-        script,
-        selected_language
-    )
+    audio_bytes = create_audio(script, selected_language)
 
     with tempfile.TemporaryDirectory() as temp_dir:
 
-        audio_path = os.path.join(
-            temp_dir,
-            "narration.mp3"
-        )
+        audio_path = os.path.join(temp_dir, "audio.mp3")
+        silent_path = os.path.join(temp_dir, "slides.mp4")
+        final_path = os.path.join(temp_dir, "video.mp4")
 
-        silent_video_path = os.path.join(
-            temp_dir,
-            "slides.mp4"
-        )
+        with open(audio_path, "wb") as file:
+            file.write(audio_bytes)
 
-        final_video_path = os.path.join(
-            temp_dir,
-            "video_overview.mp4"
-        )
+        duration = MP3(audio_path).info.length
 
-        with open(audio_path, "wb") as audio_file:
-            audio_file.write(audio_bytes)
-
-        audio_duration = MP3(audio_path).info.length
-
-        paragraphs = [
-            part.strip()
-            for part in re.split(
-                r"(?<=[.!?؟۔])\s+",
-                script
-            )
-            if part.strip()
+        sentences = [
+            item.strip()
+            for item in re.split(r"(?<=[.!?؟۔])\s+", script)
+            if item.strip()
         ]
 
-        if not paragraphs:
-            paragraphs = [script]
+        if not sentences:
+            sentences = [script]
 
         slides = [
-            " ".join(paragraphs[index:index + 3])
-            for index in range(0, len(paragraphs), 3)
+            " ".join(sentences[i:i + 3])
+            for i in range(0, len(sentences), 3)
         ]
 
-        width = 1280
-        height = 720
+        width, height = 1280, 720
         fps = 1
-
-        total_frames = max(
-            1,
-            math.ceil(audio_duration) + 1
-        )
+        total_frames = max(1, math.ceil(duration) + 1)
 
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
 
         process = subprocess.Popen(
             [
-                ffmpeg,
-                "-y",
+                ffmpeg, "-y",
                 "-f", "rawvideo",
                 "-vcodec", "rawvideo",
                 "-s", f"{width}x{height}",
@@ -395,7 +311,7 @@ def create_video(script, selected_language):
                 "-an",
                 "-c:v", "libx264",
                 "-pix_fmt", "yuv420p",
-                silent_video_path
+                silent_path
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
@@ -403,15 +319,12 @@ def create_video(script, selected_language):
         )
 
         try:
-
             for frame_number in range(total_frames):
 
                 slide_index = min(
                     int(frame_number * len(slides) / total_frames),
                     len(slides) - 1
                 )
-
-                slide_text = slides[slide_index]
 
                 image = Image.new(
                     "RGB",
@@ -438,22 +351,20 @@ def create_video(script, selected_language):
                     font=body_font
                 )
 
-                wrapped_text = textwrap.fill(
-                    slide_text,
+                wrapped = textwrap.fill(
+                    slides[slide_index],
                     width=48
                 )
 
                 draw.multiline_text(
                     (60, 230),
-                    wrapped_text,
+                    wrapped,
                     fill="white",
                     font=body_font,
                     spacing=18
                 )
 
-                process.stdin.write(
-                    image.tobytes()
-                )
+                process.stdin.write(image.tobytes())
 
         finally:
             process.stdin.close()
@@ -463,36 +374,30 @@ def create_video(script, selected_language):
 
         if return_code != 0:
             raise Exception(
-                error_output.decode(
-                    "utf-8",
-                    errors="ignore"
-                )[-1500:]
+                error_output.decode("utf-8", errors="ignore")[-1500:]
             )
 
         subprocess.run(
             [
-                ffmpeg,
-                "-y",
-                "-i", silent_video_path,
+                ffmpeg, "-y",
+                "-i", silent_path,
                 "-i", audio_path,
                 "-c:v", "copy",
                 "-c:a", "aac",
                 "-shortest",
                 "-movflags", "+faststart",
-                final_video_path
+                final_path
             ],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE
         )
 
-        with open(final_video_path, "rb") as video_file:
-            return video_file.read()
+        with open(final_path, "rb") as file:
+            return file.read()
 
 
-# ==================================================
-# ADD STUDY MATERIAL
-# ==================================================
+# ================= ADD STUDY MATERIAL =================
 
 st.markdown("---")
 st.subheader("📖 Add Your Study Material")
@@ -509,186 +414,138 @@ source_type = st.radio(
 )
 
 
-# ---------------- YOUTUBE ----------------
+# -------- YOUTUBE LINK --------
 
 if source_type == "YouTube Link":
 
-    youtube_url = st.text_input(
-        "Paste YouTube video URL",
-        placeholder="https://www.youtube.com/watch?v=..."
+    url = st.text_input(
+        "Paste YouTube Video URL"
     )
 
     if st.button("Load YouTube Content"):
 
-        if youtube_url.strip():
-
+        if url.strip():
             with st.spinner("Getting YouTube transcript..."):
 
-                result = get_youtube_text(youtube_url)
+                result = get_youtube_text(url)
 
                 if result and result.strip():
-
-                    st.session_state["source_text"] = result
-                    st.session_state["source_name"] = "YouTube Video"
-
-                    st.success("YouTube content loaded successfully!")
-
-        else:
-            st.warning("Please paste a YouTube link.")
+                    st.session_state.source_text = result
+                    st.session_state.source_name = "YouTube Video"
+                    st.success("YouTube content loaded!")
 
 
-# ---------------- WEBSITE ----------------
+# -------- WEBSITE LINK --------
 
 elif source_type == "Website Link":
 
-    website_url = st.text_input(
-        "Paste website URL",
-        placeholder="https://example.com"
+    url = st.text_input(
+        "Paste Website URL"
     )
 
     if st.button("Load Website Content"):
 
-        if website_url.strip():
+        if url.strip():
+            with st.spinner("Reading website..."):
 
-            with st.spinner("Reading website content..."):
-
-                result = get_website_text(website_url)
+                result = get_website_text(url)
 
                 if result and result.strip():
-
-                    st.session_state["source_text"] = result
-                    st.session_state["source_name"] = "Website"
-
-                    st.success("Website content loaded successfully!")
-
-        else:
-            st.warning("Please paste a website URL.")
+                    st.session_state.source_text = result
+                    st.session_state.source_name = "Website"
+                    st.success("Website content loaded!")
 
 
-# ---------------- DOCUMENT UPLOAD ----------------
+# -------- DOCUMENT UPLOAD --------
 
 elif source_type == "Upload Documents":
 
     uploaded_files = st.file_uploader(
         "Upload your study documents",
         type=["pdf", "docx", "txt", "pptx"],
-        accept_multiple_files=True,
-        help="Supported formats: PDF, DOCX, TXT and PPTX."
+        accept_multiple_files=True
     )
 
     if uploaded_files:
 
-        st.write("Selected documents:")
-
-        for uploaded_file in uploaded_files:
-            st.write(f"📄 {uploaded_file.name}")
+        for file in uploaded_files:
+            st.write(f"📄 {file.name}")
 
         if st.button("Process Documents"):
 
-            all_documents = []
+            documents = []
 
-            with st.spinner("Reading your documents..."):
+            with st.spinner("Reading documents..."):
 
-                for uploaded_file in uploaded_files:
+                for file in uploaded_files:
 
-                    document_text = read_document(uploaded_file)
+                    result = read_document(file)
 
-                    if document_text and document_text.strip():
-
-                        all_documents.append(
-                            f"\n\nDOCUMENT: {uploaded_file.name}\n"
-                            f"{document_text}"
+                    if result and result.strip():
+                        documents.append(
+                            f"\nDOCUMENT: {file.name}\n{result}"
                         )
 
-            if all_documents:
-
-                st.session_state["source_text"] = "\n".join(
-                    all_documents
-                )
-
-                st.session_state["source_name"] = (
-                    "Uploaded Documents"
-                )
+            if documents:
+                st.session_state.source_text = "\n".join(documents)
+                st.session_state.source_name = "Uploaded Documents"
 
                 st.success(
-                    f"{len(all_documents)} document(s) processed successfully!"
+                    f"{len(documents)} document(s) processed successfully!"
                 )
-
             else:
-                st.error(
-                    "No readable text was found in the uploaded documents."
-                )
+                st.error("No readable text found in the documents.")
 
 
-# ---------------- PASTE NOTES ----------------
+# -------- PASTE NOTES --------
 
 elif source_type == "Paste Notes":
 
-    pasted_notes = st.text_area(
+    notes = st.text_area(
         "Paste your study notes here",
-        height=220,
-        placeholder="Paste your notes or study material..."
+        height=220
     )
 
     if st.button("Use My Notes"):
 
-        if pasted_notes.strip():
-
-            st.session_state["source_text"] = pasted_notes
-            st.session_state["source_name"] = "Pasted Notes"
-
+        if notes.strip():
+            st.session_state.source_text = notes
+            st.session_state.source_name = "Pasted Notes"
             st.success("Your notes have been added!")
-
         else:
             st.warning("Please paste your notes first.")
 
 
-# ==================================================
-# SOURCE PREVIEW AND CLEAR
-# ==================================================
+# ================= SOURCE PREVIEW =================
 
-if st.session_state["source_text"]:
+if st.session_state.source_text:
 
     st.markdown("---")
 
     st.success(
-        f"Study material ready: {st.session_state['source_name']}"
+        f"Study material ready: {st.session_state.source_name}"
     )
 
     st.caption(
-        f"Characters loaded: {len(st.session_state['source_text'])}"
+        f"Characters loaded: {len(st.session_state.source_text)}"
     )
 
     with st.expander("Preview Study Material"):
-        st.write(
-            st.session_state["source_text"][:5000]
-        )
+        st.write(st.session_state.source_text[:5000])
 
     if st.button("Clear Current Study Material"):
 
-        st.session_state["source_text"] = ""
-        st.session_state["source_name"] = ""
-
-        st.session_state["summary"] = ""
-        st.session_state["quiz"] = ""
-        st.session_state["flashcards"] = ""
-        st.session_state["audio_script"] = ""
-        st.session_state["audio_file"] = None
-        st.session_state["video_file"] = None
+        for key, value in defaults.items():
+            st.session_state[key] = value
 
         st.rerun()
 
 
-# ==================================================
-# GET SOURCE CONTENT
-# ==================================================
+# ================= GET CONTENT =================
 
 def get_content():
 
-    content = st.session_state.get(
-        "source_text",
-        ""
-    )
+    content = st.session_state.source_text
 
     if not content.strip():
         st.warning(
@@ -698,16 +555,14 @@ def get_content():
 
     if len(content) > 30000:
         st.info(
-            "For this generation, the first 30,000 characters will be used."
+            "The first 30,000 characters will be used for this generation."
         )
         content = content[:30000]
 
     return content
 
 
-# ==================================================
-# STUDY TOOLS
-# ==================================================
+# ================= STUDY TOOLS =================
 
 st.markdown("---")
 st.subheader("✨ AI Study Tools")
@@ -723,15 +578,11 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(
 )
 
 
-# ==================================================
-# SUMMARY
-# ==================================================
+# ================= SUMMARY =================
 
 with tab1:
 
-    st.write(
-        "Generate a clear and easy-to-understand summary."
-    )
+    st.write("Generate an easy-to-understand summary.")
 
     if st.button("Generate Summary"):
 
@@ -740,50 +591,40 @@ with tab1:
         if content:
 
             prompt = f"""
-            Read the study material carefully.
+            Create a clear and organized summary in {language}.
 
-            Create a well-organized summary in {language}.
-
-            Requirements:
-            - Use simple and clear language.
-            - Add suitable headings.
-            - Include important concepts and definitions.
-            - Use bullet points where helpful.
-            - Do not invent facts.
-            - Keep the summary useful for students.
+            Use simple language, headings and bullet points.
+            Include important concepts and definitions.
+            Do not invent facts or add information outside the source.
 
             STUDY MATERIAL:
             {content}
             """
 
-            with st.spinner("Generating your summary..."):
+            with st.spinner("Generating summary..."):
 
                 result = ask_gemini(prompt)
 
                 if result:
-                    st.session_state["summary"] = result
+                    st.session_state.summary = result
 
-    if st.session_state["summary"]:
+    if st.session_state.summary:
 
-        st.markdown(st.session_state["summary"])
+        st.markdown(st.session_state.summary)
 
         st.download_button(
             "Download Summary",
-            data=st.session_state["summary"],
+            data=st.session_state.summary,
             file_name="study_summary.txt",
             mime="text/plain"
         )
 
 
-# ==================================================
-# QUIZ
-# ==================================================
+# ================= QUIZ =================
 
 with tab2:
 
-    st.write(
-        "Test your understanding with multiple-choice questions."
-    )
+    st.write("Test your knowledge with MCQs.")
 
     quiz_count = st.selectbox(
         "Number of Questions",
@@ -799,15 +640,12 @@ with tab2:
 
             prompt = f"""
             Create {quiz_count} multiple-choice questions
-            from the study material.
+            from the study material in {language}.
 
-            Write in {language}.
-
-            For every question:
-            - Give four options: A, B, C and D.
-            - Provide only one correct answer.
-            - Show the correct answer.
-            - Add a short explanation.
+            Each question must have:
+            - Four options A, B, C and D
+            - One correct answer
+            - A short explanation
 
             Use only the supplied study material.
 
@@ -815,36 +653,32 @@ with tab2:
             {content}
             """
 
-            with st.spinner("Creating your quiz..."):
+            with st.spinner("Creating quiz..."):
 
                 result = ask_gemini(prompt)
 
                 if result:
-                    st.session_state["quiz"] = result
+                    st.session_state.quiz = result
 
-    if st.session_state["quiz"]:
+    if st.session_state.quiz:
 
-        st.markdown(st.session_state["quiz"])
+        st.markdown(st.session_state.quiz)
 
         st.download_button(
             "Download Quiz",
-            data=st.session_state["quiz"],
+            data=st.session_state.quiz,
             file_name="study_quiz.txt",
             mime="text/plain"
         )
 
 
-# ==================================================
-# FLASHCARDS
-# ==================================================
+# ================= FLASHCARDS =================
 
 with tab3:
 
-    st.write(
-        "Create question-and-answer flashcards for revision."
-    )
+    st.write("Create flashcards for quick revision.")
 
-    flashcard_count = st.selectbox(
+    count = st.selectbox(
         "Number of Flashcards",
         [5, 10, 15, 20],
         key="flashcard_count"
@@ -857,24 +691,16 @@ with tab3:
         if content:
 
             prompt = f"""
-            Create {flashcard_count} useful study flashcards
-            from the supplied material.
+            Create {count} useful study flashcards in {language}.
 
-            Write in {language}.
-
-            Use this format:
+            Format each card as:
 
             CARD 1
             Question:
             Answer:
 
-            CARD 2
-            Question:
-            Answer:
-
             Keep questions short and answers clear.
-            Cover the important concepts.
-            Do not add information outside the source.
+            Use only the provided material.
 
             STUDY MATERIAL:
             {content}
@@ -885,29 +711,25 @@ with tab3:
                 result = ask_gemini(prompt)
 
                 if result:
-                    st.session_state["flashcards"] = result
+                    st.session_state.flashcards = result
 
-    if st.session_state["flashcards"]:
+    if st.session_state.flashcards:
 
-        st.markdown(st.session_state["flashcards"])
+        st.markdown(st.session_state.flashcards)
 
         st.download_button(
             "Download Flashcards",
-            data=st.session_state["flashcards"],
+            data=st.session_state.flashcards,
             file_name="flashcards.txt",
             mime="text/plain"
         )
 
 
-# ==================================================
-# AUDIO OVERVIEW
-# ==================================================
+# ================= AUDIO OVERVIEW =================
 
 with tab4:
 
-    st.write(
-        "Generate a narrated audio lesson from your study material."
-    )
+    st.write("Turn your study material into an audio lesson.")
 
     if st.button("Generate Audio Overview"):
 
@@ -916,78 +738,62 @@ with tab4:
         if content:
 
             prompt = f"""
-            Create a natural and engaging educational audio narration
-            based on the study material.
+            Create an engaging educational audio narration in {language}.
 
-            Write in {language}.
-
-            Requirements:
-            - Start with a friendly introduction.
-            - Explain the important concepts clearly.
-            - Use a conversational teaching style.
-            - Include useful examples only when supported by the source.
-            - End with a short conclusion.
-            - Write narration only, without stage directions.
+            Start with an introduction.
+            Explain important concepts clearly.
+            Use a conversational teaching style.
+            End with a short conclusion.
+            Write narration only, without stage directions.
 
             STUDY MATERIAL:
             {content}
             """
 
-            with st.spinner("Preparing your audio overview..."):
+            with st.spinner("Preparing audio script..."):
 
                 script = ask_gemini(prompt)
 
                 if script:
 
-                    st.session_state["audio_script"] = script
+                    st.session_state.audio_script = script
 
                     try:
-
-                        audio_bytes = create_audio(
-                            script,
-                            language
-                        )
-
-                        st.session_state["audio_file"] = audio_bytes
-
-                        st.success("Audio overview generated!")
+                        audio = create_audio(script, language)
+                        st.session_state.audio_file = audio
+                        st.success("Audio overview created!")
 
                     except Exception as error:
-                        st.error(f"Audio generation error: {error}")
+                        st.error(f"Audio error: {error}")
 
-    if st.session_state["audio_script"]:
+    if st.session_state.audio_script:
 
         with st.expander("View Audio Script"):
-            st.write(st.session_state["audio_script"])
+            st.write(st.session_state.audio_script)
 
-    if st.session_state["audio_file"]:
+    if st.session_state.audio_file:
 
         st.audio(
-            st.session_state["audio_file"],
+            st.session_state.audio_file,
             format="audio/mp3"
         )
 
         st.download_button(
             "Download Audio",
-            data=st.session_state["audio_file"],
+            data=st.session_state.audio_file,
             file_name="audio_overview.mp3",
             mime="audio/mpeg"
         )
 
 
-# ==================================================
-# VIDEO OVERVIEW
-# ==================================================
+# ================= VIDEO OVERVIEW =================
 
 with tab5:
 
-    st.write(
-        "Create a narrated educational slide-style video."
-    )
+    st.write("Create a narrated educational slide video.")
 
     st.caption(
-        "This feature creates educational slides with narration; "
-        "it is not a fully animated AI video."
+        "This feature creates narrated slides, not a fully animated AI video."
     )
 
     if st.button("Generate Video Overview"):
@@ -997,24 +803,19 @@ with tab5:
         if content:
 
             prompt = f"""
-            Create a clear educational video narration
-            based on the supplied study material.
+            Create a clear educational video narration in {language}.
 
-            Write in {language}.
-
-            Requirements:
-            - Begin with a short introduction.
-            - Explain the main ideas in logical sections.
-            - Use simple educational language.
-            - Keep each section concise.
-            - Finish with a conclusion.
-            - Write narration only.
+            Start with an introduction.
+            Explain the main ideas in short sections.
+            Use simple educational language.
+            End with a conclusion.
+            Write narration only.
 
             STUDY MATERIAL:
             {content}
             """
 
-            with st.spinner("Creating video narration..."):
+            with st.spinner("Writing video narration..."):
 
                 script = ask_gemini(prompt)
 
@@ -1022,44 +823,33 @@ with tab5:
 
                     try:
 
-                        with st.spinner(
-                            "Creating slides and combining narration..."
-                        ):
+                        with st.spinner("Creating narrated slides..."):
 
-                            video_bytes = create_video(
-                                script,
-                                language
-                            )
+                            video = create_video(script, language)
 
-                            st.session_state["video_file"] = video_bytes
+                            st.session_state.video_file = video
 
-                        st.success("Video overview generated!")
+                        st.success("Video overview created!")
 
                     except Exception as error:
-                        st.error(
-                            f"Video generation error: {error}"
-                        )
+                        st.error(f"Video error: {error}")
 
-    if st.session_state["video_file"]:
+    if st.session_state.video_file:
 
-        st.video(
-            st.session_state["video_file"]
-        )
+        st.video(st.session_state.video_file)
 
         st.download_button(
             "Download Video",
-            data=st.session_state["video_file"],
+            data=st.session_state.video_file,
             file_name="video_overview.mp4",
             mime="video/mp4"
         )
 
 
-# ==================================================
-# FOOTER
-# ==================================================
+# ================= FOOTER =================
 
 st.markdown("---")
 
 st.caption(
-    "StudySpace AI | Learn smarter. Study better. 📚"
+    "StudySpace AI | Learn Smarter. Study Better. 📚"
 )
